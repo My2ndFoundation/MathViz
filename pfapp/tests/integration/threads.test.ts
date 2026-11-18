@@ -312,6 +312,62 @@ describe("a machine with no AI engine this app may use (design §7.6)", () => {
   }
 });
 
+describe("AI roles: the person's plan has no AI this app can use (PFD 1.60 ai-routing)", () => {
+  const cases = [
+    ["ai_unavailable", "noAi", "ai_unavailable.noAi"],
+    ["ai_unavailable", "codexNotGranted", "ai_unavailable.codexNotGranted"],
+    ["ai_unavailable", "webToolsUnsupported", "ai_unavailable.webToolsUnsupported"],
+    ["ai_not_configured", "codexOnly", "ai_not_configured.codexOnly"],
+    ["ai_not_configured", undefined, "ai_not_configured"],
+    ["ai_unavailable", "someFutureReason", "ai_unavailable.other"],
+  ] as const;
+  for (const [code, reason, key] of cases) {
+    test(`a submit refused ${code}${reason ? ` (${reason})` : ""}: the job fails ${key} and the panel says what to do`, async () => {
+      const { fake: f } = await start();
+      f.refuseRole(code, reason);
+      const r = await call(
+        postThread(
+          req("POST", "/api/threads", {
+            subjects: [{ type: "program", id: PROG }],
+            message: "Why?",
+            workflow: "ask",
+            pyState: blankState(),
+          }),
+        ),
+      );
+      expect(r.status).toBe(202);
+      const j = await call(
+        getJob(req("GET", `/api/jobs/${r.body.jobId}`), params({ id: r.body.jobId })),
+      );
+      expect(j.body).toMatchObject({ status: "failed", error: key });
+      expect(f.submits).toEqual([]);
+      const failure = { kind: "job", status: j.body.status, error: j.body.error } as const;
+      for (const locale of ["en", "zh"] as const) {
+        const text = failureText(failure, locale);
+        expect(text).toBe((MESSAGES[locale].error as Record<string, string>)[key] as string);
+        expect(text).toContain("PrimeForge");
+      }
+    });
+  }
+
+  test("a refused submit sends no engine list either way: the plan, not the app, picks the AI", async () => {
+    const { fake: f } = await start();
+    const r = await call(
+      postThread(
+        req("POST", "/api/threads", {
+          subjects: [{ type: "program", id: PROG }],
+          message: "Why?",
+          workflow: "ask",
+          pyState: blankState(),
+        }),
+      ),
+    );
+    expect(r.status).toBe(202);
+    await f.idle();
+    expect(f.submits.map((s) => s.engines)).toEqual([undefined]);
+  });
+});
+
 describe("POST /api/threads validation", () => {
   const hint = (pyState: unknown) =>
     call(

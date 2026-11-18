@@ -171,6 +171,8 @@ describe("GET /api/ai/jobs", () => {
       href: `/ask?thread=${lib}`,
       engine: null,
       model: null,
+      vendorName: null,
+      modelName: null,
       error: null,
       createdAt: at(3),
       settledAt: null,

@@ -244,8 +244,9 @@ describe("a well-behaved engine", () => {
       expect(JSON.stringify(task)).not.toContain(JSON.stringify(l.trim()).slice(1, -1));
     expect(task.subjects[0].source).toContain("# ___ (blank ");
 
-    // the submit carried the engine preference and the manifest's runtime; settlement follows
-    expect(f.submits[0]?.engines).toEqual([{ engine: "claude" }, { engine: "codex" }]);
+    // the submit carried the manifest's runtime and no engine preference — the person's AI plan
+    // picks the AI for the workflow's role (ai-roles); settlement follows
+    expect(f.submits[0]?.engines).toBeUndefined();
     expect(f.submits[0]?.maxRuntimeSeconds).toBe(150);
     const p = await pollJob(
       c.db,
@@ -253,8 +254,24 @@ describe("a well-behaved engine", () => {
       r.job.id,
     );
     expect(p.status).toBe("completed");
-    const row = c.db.prepare("SELECT settled_at FROM ai_jobs WHERE id = ?").get<AiJobRow>(r.job.id);
+    const row = c.db
+      .prepare("SELECT settled_at, vendor_name, model_name FROM ai_jobs WHERE id = ?")
+      .get<AiJobRow>(r.job.id);
     expect(row?.settled_at).not.toBeNull();
+    // what ran it, as the platform's ranOn names it (ai-roles), kept for the queue panel
+    expect([row?.vendor_name, row?.model_name]).toEqual(["Claude", "fake-model"]);
+  });
+
+  test("a PrimeForge before AI roles reports no ranOn: the job keeps no vendor", async () => {
+    const { ctx: c, fake: f } = await start();
+    f.roles = null;
+    const r = await ask(c, f, "ask", [{ type: "program", id: PROG }], blankState());
+    await pollJob(c.db, c.ai.platform as NonNullable<AppContext["ai"]["platform"]>, r.job.id);
+    const row = c.db
+      .prepare("SELECT engine, vendor_name FROM ai_jobs WHERE id = ?")
+      .get<AiJobRow>(r.job.id);
+    expect(row?.vendor_name).toBeNull();
+    expect(row?.engine).toBe("claude");
   });
 
   test("a submit refused 409 mcp_registration_required registers again and goes through", async () => {

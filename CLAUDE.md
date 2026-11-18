@@ -259,6 +259,8 @@ payload 没有多余文件、组标签与导航页一致、python source 是 `.p
 所以 iframe 的 URL 带 `&app=<应用版本>`：只升应用、不升内容包时，旧 CSP 不会从缓存里回来（math 1.0.1 就栽在这）。
 `e2e/pages.spec` 把 math / chess / crypto 的每一页都打开查 CSP 违规——之前只有 python 有这道门，chess 两页坏着发了出去。
 
+**AI 角色（2026-11-18，PrimeForge Desktop 1.60）**：四个 manifest 的每个工作流都是 `role: "primary"`，没有 `needs`、没有 `webTools`（`tests/unit/ai-roles.test.ts` 守着）；提交**不带 `engines`**——带了就绕过用户的 AI 方案。状态看 `GET /ai/roles` 的 primary，平台拒绝的 `reason` 记成 `<code>.<reason>` 错误键（`lib/ai/jobs` `refusalKey`），中英文案都在 `MESSAGES.error`。任务实际跑在谁身上记在 `ai_jobs.vendor_name` / `model_name`（`ranOn`，只作显示）。
+
 **`pfapp/` 下不许提交任何 `.html`**（平台规定，门会抓）。工具页只在提取出的内容包里。
 
 日常流程：

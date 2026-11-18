@@ -186,6 +186,13 @@ export const ai_jobs = sqliteTable(
     platform_status: text(),
     engine: text(),
     model: text(),
+    /**
+     * 0005 (ai-roles): which AI ran the job, as the platform's `ranOn` names it once the job has
+     * started — a product name (Claude, DeepSeek, …) or the person's own server's account name,
+     * and its model. Display only; NULL on older rows and on a PrimeForge before AI roles.
+     */
+    vendor_name: text(),
+    model_name: text(),
     /** App-side time limit: past it, poll cancels the platform job and times ours out. */
     deadline_at: text(),
     /** When the platform job was seen ended; a settled job is not polled again. */

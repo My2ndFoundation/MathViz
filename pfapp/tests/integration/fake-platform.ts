@@ -10,7 +10,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
  * A fake PrimeForge platform service for the AI integration tests, after MathTestBuddy's
  * tests/integration/fake-platform.ts. A real HTTP server with the app-facing routes of
  * platform-service/src/api.ts and their shapes: POST /ai/mcp, GET /ai/platform, GET /ai/engines,
- * POST /ai/jobs, GET /ai/jobs/:id, POST /ai/jobs/:id/cancel — each bearer-checked with the app's
+ * GET /ai/roles, POST /ai/jobs, GET /ai/jobs/:id (with `ranOn` once the job has started),
+ * POST /ai/jobs/:id/cancel — each bearer-checked with the app's
  * platform secret, each refusal with the platform's status and code (400 for a bad segment or
  * runtime, 409 mcp_registration_required before the MCP secret is registered).
  *
@@ -27,6 +28,12 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
  * requireRegistration() makes the next submit fail 409 mcp_registration_required.
  * refuseEngines(code) makes the next submit fail as the platform does when no engine this app may
  * use can run (PFD platform-service api.ts: 403 engine_not_granted, 503 engine_unavailable).
+ * refuseRole(code, reason?) makes the next submit fail as a PrimeForge with AI roles refuses a
+ * role-routed job (ai-routing.ts: 503 ai_unavailable noAi | codexNotGranted | …, 503
+ * ai_not_configured [codexOnly]).
+ *
+ * AI roles (PFD 1.60): `roles` is GET /ai/roles' answer (null: a PrimeForge before roles, 404, and
+ * no "ai-roles" feature); `ranOn` is what a started job reports it ran on.
  *
  * Add-ons (fake.addons; PFD platform-service/src/addons/routes.ts): GET /addons/v1 (ETag,
  * If-None-Match → 304), GET /addons/v1/installed, POST /addons/v1/<id>/{install,update,get}. Off by
@@ -137,6 +144,9 @@ export interface FakePlatform {
   errors: { jobId: string; error: string }[];
   requireRegistration(): void;
   refuseEngines(code: "engine_not_granted" | "engine_unavailable"): void;
+  refuseRole(code: "ai_unavailable" | "ai_not_configured" | "ai_restricted", reason?: string): void;
+  roles: Json | null;
+  ranOn: { vendorName: string; modelName: string; protocol: string };
   release(workflow: string): void;
   addons: FakeAddons;
   /** The running install lands: the payload is copied into addonsDir and reported installed. */
@@ -159,6 +169,7 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
   let jobN = 0;
   let mustRegister = false;
   let engineRefusal: "engine_not_granted" | "engine_unavailable" | null = null;
+  let roleRefusal: { code: string; reason?: string } | null = null;
   const running = new Set<Promise<void>>();
 
   const fake: FakePlatform = {
@@ -179,6 +190,24 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
     refuseEngines(code) {
       engineRefusal = code;
     },
+    refuseRole(code, reason) {
+      roleRefusal = { code, ...(reason ? { reason } : {}) };
+    },
+    // PFD 1.60.2 api.ts rolesView: the default plan has Claude as every role
+    roles: {
+      roles: [
+        { role: "primary", ready: true, vendorName: "Claude", modelName: "fake-model" },
+        {
+          role: "checker",
+          ready: false,
+          reasonKey: "ai.role.noAi",
+          vendorName: null,
+          modelName: null,
+        },
+      ],
+      vision: { ready: true, vendorName: "Claude", modelName: "fake-model" },
+    },
+    ranOn: { vendorName: "Claude", modelName: "fake-model", protocol: "anthropic" },
     addons: {
       supported: false,
       offline: false,
@@ -417,6 +446,15 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
       engineRefusal = null;
       return json(res, code === "engine_not_granted" ? 403 : 503, { error: code, code });
     }
+    if (roleRefusal) {
+      const r = roleRefusal;
+      roleRefusal = null;
+      return json(res, 503, {
+        error: "refused",
+        code: r.code,
+        ...(r.reason ? { reason: r.reason, role: "primary" } : {}),
+      });
+    }
     const id = `job-${++jobN}`;
     const j: FakeJob = {
       id,
@@ -454,7 +492,11 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
         return json(res, 200, { ok: true });
       }
       if (url.pathname === "/ai/platform" && req.method === "GET") {
-        return json(res, 200, { features: ["job-mcp-path", "job-cancel", "engine-choice"] });
+        const features = ["job-mcp-path", "job-cancel", "engine-choice"];
+        return json(res, 200, { features: fake.roles ? [...features, "ai-roles"] : features });
+      }
+      if (url.pathname === "/ai/roles" && req.method === "GET") {
+        return fake.roles ? json(res, 200, fake.roles) : json(res, 404, { error: "not found" });
       }
       if (url.pathname === "/ai/engines" && req.method === "GET") {
         return json(res, 200, {
@@ -475,7 +517,14 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
           if (!TERMINAL.has(j.status)) j.status = "cancelled";
           return json(res, 200, { status: j.status });
         }
-        if (req.method === "GET") return json(res, 200, { status: j.status, engine: "claude" });
+        if (req.method === "GET") {
+          const started = j.status !== "queued";
+          return json(res, 200, {
+            status: j.status,
+            engine: "claude",
+            ...(started && fake.roles ? { ranOn: fake.ranOn } : {}),
+          });
+        }
       }
       return json(res, 404, { error: "not found" });
     })().catch(() => json(res, 500, { error: "internal" }));

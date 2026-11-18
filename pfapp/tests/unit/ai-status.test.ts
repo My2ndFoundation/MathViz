@@ -56,3 +56,74 @@ describe("aiStatus /ai/engines cache", () => {
     expect([a.counter.calls, b.counter.calls]).toEqual([1, 1]);
   });
 });
+
+describe("aiStatus on a PrimeForge with AI roles (GET /ai/roles)", () => {
+  const role = (ready: boolean, reasonKey?: string) => ({
+    ready,
+    ...(reasonKey ? { reason: reasonKey } : {}),
+    vendorName: ready ? "DeepSeek" : null,
+    modelName: ready ? "deepseek-chat" : null,
+  });
+  function withRoles(primary: ReturnType<typeof role>, registered = true) {
+    const calls = { roles: 0, engines: 0 };
+    const platform = {
+      roles: async () => {
+        calls.roles++;
+        return { primary, checker: role(false, "noAi"), vision: role(false, "noAi") };
+      },
+      engines: async () => {
+        calls.engines++;
+        return [];
+      },
+    } as unknown as PlatformClient;
+    return { calls, ctx: { ai: { platform, mcpToken: "x", registered } } };
+  }
+
+  test("a ready main AI is available, whatever its vendor; /ai/engines is not asked", async () => {
+    const { calls, ctx } = withRoles(role(true));
+    expect(await aiStatus(ctx, { now: () => 0 })).toEqual({ state: "available", code: null });
+    expect(calls).toEqual({ roles: 1, engines: 0 });
+  });
+
+  test("not ready: the platform's reason as a key the shell words", async () => {
+    const at = { now: () => 0 };
+    expect(await aiStatus(withRoles(role(false, "noAi")).ctx, at)).toEqual({
+      state: "unavailable",
+      code: "ai_unavailable.noAi",
+    });
+    expect(await aiStatus(withRoles(role(false, "codexNotGranted")).ctx, at)).toEqual({
+      state: "not_authorised",
+      code: "ai_unavailable.codexNotGranted",
+    });
+    expect(await aiStatus(withRoles(role(false, "ai.account.keyInvalid")).ctx, at)).toEqual({
+      state: "unavailable",
+      code: "ai_unavailable.account",
+    });
+    expect(await aiStatus(withRoles(role(false)).ctx, at)).toEqual({
+      state: "unavailable",
+      code: "ai_unavailable.noAi",
+    });
+  });
+
+  test("ready but this app's MCP secret is not registered: not_registered", async () => {
+    expect(await aiStatus(withRoles(role(true), false).ctx, { now: () => 0 })).toEqual({
+      state: "unavailable",
+      code: "not_registered",
+    });
+  });
+
+  test("before AI roles (roles() → null): Claude's /ai/engines entry decides; Codex never counts", async () => {
+    const platform = {
+      roles: async () => null,
+      engines: async () => [
+        { engine: "claude", granted: false, usable: false },
+        { engine: "codex", granted: true, usable: true },
+      ],
+    } as unknown as PlatformClient;
+    const ctx = { ai: { platform, mcpToken: "x", registered: true } };
+    expect(await aiStatus(ctx, { now: () => 0 })).toEqual({
+      state: "not_authorised",
+      code: "engine_not_granted",
+    });
+  });
+});

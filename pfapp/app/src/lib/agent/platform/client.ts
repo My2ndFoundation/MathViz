@@ -1,25 +1,59 @@
 // Ported from MathTestBuddy trainer/src/lib/agent/platform/client.ts. Kept: PlatformError (status 0
-// = no answer, code 'timeout' | 'network'), the bearer on every call, /ai/mcp registration, the one
-// re-registration and retry when a submit is refused 409 mcp_registration_required, the engine
-// preference (`engines` on POST /ai/jobs), getJob/cancelJob answering null on 404, /ai/engines and
+// = no answer, code 'timeout' | 'network'; a refusal's `reason` and `role`), the bearer on every
+// call, /ai/mcp registration, the one re-registration and retry when a submit is refused 409
+// mcp_registration_required, getJob/cancelJob answering null on 404, /ai/engines, /ai/roles and
 // /ai/platform answering null on an older platform. Dropped: the speech client (this app has no
-// voice input).
+// voice input), `checks` and supportsRoles (no workflow here is a checker), and — since AI roles —
+// the engine preference: every workflow is `role: "primary"`, so the person's AI plan in
+// PrimeForge picks the AI, and an `engines` list on POST /ai/jobs would bypass that plan.
 
 /**
  * The PrimeForge platform API client: /ai/mcp, /ai/jobs (submit, read, cancel), /ai/engines,
- * /ai/platform. Every call carries PRIMEFORGE_API_SECRET as a bearer. Never logs; errors carry the
- * HTTP status and the platform's `code`, never the secret.
+ * /ai/roles, /ai/platform. Every call carries PRIMEFORGE_API_SECRET as a bearer. Never logs; errors
+ * carry the HTTP status and the platform's `code` (and `reason`), never the secret.
  */
 
 export class PlatformError extends Error {
   override readonly name = "PlatformError";
   readonly status: number;
   readonly code: string | null;
-  constructor(message: string, { status, code }: { status?: number; code?: string | null } = {}) {
+  /**
+   * A refusal's `reason`, bare (ai-roles): 503 ai_unavailable noAi | noVision | codexNotGranted |
+   * webToolsUnsupported; 503 ai_not_configured codexOnly (only Codex is signed in).
+   */
+  readonly reason: string | null;
+  /** The role a refusal names, when it does. */
+  readonly role: string | null;
+  constructor(
+    message: string,
+    {
+      status,
+      code,
+      reason,
+      role,
+    }: { status?: number; code?: string | null; reason?: string | null; role?: string | null } = {},
+  ) {
     super(message);
     this.status = status ?? 0;
     this.code = code ?? null;
+    this.reason = reason ?? null;
+    this.role = role ?? null;
   }
+}
+
+/** One role as GET /ai/roles reports it; `reason` is the platform's key without "ai.role.". */
+export interface RoleState {
+  ready: boolean;
+  /** Why it is not ready: noAi, codexNotGranted, sameVendor, noVision, or an `ai.account.*` key. */
+  reason?: string;
+  vendorName: string | null;
+  modelName: string | null;
+}
+
+export interface Roles {
+  primary: RoleState;
+  checker: RoleState;
+  vision: RoleState;
 }
 
 export interface EngineChoice {
@@ -36,24 +70,15 @@ export interface EngineInfo {
   [k: string]: unknown;
 }
 
-/**
- * The engine preference every job is sent with (design §4 item 11, §7.6): Claude first, Codex when
- * Claude cannot run it. The platform runs the first entry that is granted and usable; Codex is
- * granted only by the person, in Desktop. With neither usable the submit is refused with the
- * platform's code (engine_not_granted / engine_unavailable), which the job records as its error
- * and the panel turns into the clear guidance §7.6 asks for (MESSAGES.error.engine_*). No
- * pre-check of /ai/engines: the platform's refusal is the one authority on what may run.
- */
-export const ENGINE_PREFERENCE: readonly EngineChoice[] = Object.freeze([
-  Object.freeze({ engine: "claude" }),
-  Object.freeze({ engine: "codex" }),
-]);
-
 export interface SubmitSpec {
   workflow: string;
   instruction: string;
   mcpPathSegment?: string;
   maxRuntimeSeconds?: number;
+  /**
+   * An explicit engine preference. The app never sends one (ai-roles: a job without `engines` runs
+   * on the AI the person's plan names for the workflow's role); kept for tests of the wire shape.
+   */
   engines?: readonly EngineChoice[];
 }
 
@@ -77,6 +102,7 @@ export interface PlatformClient {
   getJob(id: string): Promise<unknown>;
   cancelJob(id: string): Promise<unknown>;
   engines?(): Promise<unknown>;
+  roles?(): Promise<Roles | null>;
   platform?(): Promise<unknown>;
 }
 
@@ -135,9 +161,13 @@ export function createPlatformClient({
 
   const refused = (what: string, r: { status: number; json: Json }) => {
     const code = field(r.json, "code");
+    const reason = field(r.json, "reason");
+    const role = field(r.json, "role");
     return new PlatformError(`the platform refused ${what}: ${r.status}`, {
       status: r.status,
       code: typeof code === "string" ? code : null,
+      reason: typeof reason === "string" && reason ? reason : null,
+      role: typeof role === "string" && role ? role : null,
     });
   };
 
@@ -217,6 +247,41 @@ export function createPlatformClient({
     return Array.isArray(list) ? (list as EngineInfo[]) : null;
   }
 
+  /** The wire roles → {primary, checker, vision}; null when they cannot be read. */
+  function mapRoles(json: unknown): Roles | null {
+    const list = field(json, "roles");
+    if (!Array.isArray(list)) return null;
+    const state = (v: unknown): RoleState | null => {
+      if (typeof v !== "object" || v === null || typeof field(v, "ready") !== "boolean")
+        return null;
+      const key = field(v, "reasonKey");
+      const reason = typeof key === "string" && key ? key.replace(/^ai\.role\./, "") : undefined;
+      const s = (x: unknown) => (typeof x === "string" ? x : null);
+      return {
+        ready: field(v, "ready") === true,
+        ...(reason ? { reason } : {}),
+        vendorName: s(field(v, "vendorName")),
+        modelName: s(field(v, "modelName")),
+      };
+    };
+    const byRole = (name: string) => state(list.find((x) => field(x, "role") === name));
+    const primary = byRole("primary");
+    const checker = byRole("checker");
+    const vision = state(field(json, "vision"));
+    return primary && checker && vision ? { primary, checker, vision } : null;
+  }
+
+  /**
+   * Who is ready for which role now (a hint, never a refusal); null when the platform has no roles
+   * (404, a PrimeForge before AI roles) or cannot say (503).
+   */
+  async function roles(): Promise<Roles | null> {
+    const r = await call("GET", "/ai/roles");
+    if (r.status === 404 || r.status === 503) return null;
+    if (!r.ok) throw refused("the roles read", r);
+    return mapRoles(r.json);
+  }
+
   /** Features etc.; null on an older platform (404). */
   async function platform(): Promise<unknown> {
     const r = await call("GET", "/ai/platform");
@@ -225,5 +290,5 @@ export function createPlatformClient({
     return r.json;
   }
 
-  return { registerMcp, submitJob, getJob, cancelJob, engines, platform };
+  return { registerMcp, submitJob, getJob, cancelJob, engines, roles, platform };
 }

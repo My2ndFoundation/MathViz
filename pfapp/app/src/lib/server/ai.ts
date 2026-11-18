@@ -1,5 +1,5 @@
-import { ENGINE_PREFERENCE } from "../agent/platform/client";
-import { reconcileJobs } from "../ai/jobs";
+import type { Roles } from "../agent/platform/client";
+import { reconcileJobs, refusalKey } from "../ai/jobs";
 import type { AppContext } from "./context";
 
 /**
@@ -62,31 +62,46 @@ export async function startAi(
 }
 
 /**
- * How long one /ai/engines answer (or failure) is reused. The top bar's indicator and the Settings
- * card each read the AI status every 10 s; without this, every poll is a platform call per reader.
+ * How long one /ai/roles or /ai/engines answer (or failure) is reused. The top bar's indicator and
+ * the Settings card each read the AI status every 10 s; without this, every poll is a platform
+ * call per reader.
  */
 export const ENGINES_TTL_MS = 10_000;
-const enginesCache = new WeakMap<object, { at: number; answer: Promise<unknown> }>();
+type Platform = NonNullable<AppContext["ai"]["platform"]>;
+const readCache = new WeakMap<object, Map<string, { at: number; answer: Promise<unknown> }>>();
 
-/** platform.engines(), shared by every caller within ENGINES_TTL_MS (in flight too). */
-function enginesOf(platform: NonNullable<AppContext["ai"]["platform"]>, at: number) {
-  const hit = enginesCache.get(platform);
+/** One platform read, shared by every caller within ENGINES_TTL_MS (in flight too). */
+function cachedRead(platform: Platform, what: "roles" | "engines", at: number) {
+  let reads = readCache.get(platform);
+  if (!reads) {
+    reads = new Map();
+    readCache.set(platform, reads);
+  }
+  const hit = reads.get(what);
   if (hit && at - hit.at >= 0 && at - hit.at < ENGINES_TTL_MS) return hit.answer;
-  const answer = platform.engines ? platform.engines() : Promise.resolve(null);
+  const read = platform[what];
+  const answer = read ? read.call(platform) : Promise.resolve(null);
   answer.catch(() => {}); // a failure is read by its callers; never unhandled here
-  enginesCache.set(platform, { at, answer });
+  reads.set(what, { at, answer });
   return answer;
 }
 
 export type AiAvailability = "available" | "not_authorised" | "unavailable";
 
 /**
- * The Settings page's AI card (after MTB's aiStatus, lib/api/status.ts): `available` when the
- * platform is there, this app's MCP secret is registered and an engine it may use can run;
- * otherwise why, in the codes the Q&A already speaks — ai_unavailable (no platform),
- * not_registered, engine_not_granted (no engine granted → not_authorised), engine_unavailable
- * (granted but none can run). A platform without /ai/engines (null) is judged by registration
- * alone; a failing engine read reads as unavailable.
+ * The Settings page's AI card and the top bar's light (after MTB's aiStatus, lib/api/status.ts):
+ * `available` when the platform is there, this app's MCP secret is registered and the AI that
+ * would run its questions is ready; otherwise why, as a key MESSAGES.error words — ai_unavailable
+ * (no platform), not_registered, or the main AI's reason.
+ *
+ * Every workflow here is `role: "primary"`, so on a PrimeForge with AI roles the person's plan
+ * decides, and GET /ai/roles says whether its main AI is ready: not ready → `ai_unavailable.<reason>`
+ * (refusalKey: noAi, codexNotGranted — the only one the person fixes by allowing this app, hence
+ * not_authorised —, an account's own trouble, …). A failing roles read reads as unavailable.
+ *
+ * A PrimeForge before AI roles (no /ai/roles) runs every job on Claude: judged by /ai/engines'
+ * Claude entry as before — engine_not_granted (not_authorised), engine_unavailable — or, without
+ * /ai/engines either, by registration alone.
  */
 export async function aiStatus(
   ctx: Pick<AppContext, "ai">,
@@ -94,24 +109,38 @@ export async function aiStatus(
 ): Promise<{ state: AiAvailability; code: string | null }> {
   const { platform } = ctx.ai;
   if (!platform) return { state: "unavailable", code: "ai_unavailable" };
-  let engines: unknown = null;
+  let roles: Roles | null = null;
   try {
-    engines = await enginesOf(platform, now());
+    roles = (await cachedRead(platform, "roles", now())) as Roles | null;
   } catch {
-    return { state: "unavailable", code: "engine_unavailable" };
+    return { state: "unavailable", code: "ai_unavailable.other" };
   }
-  if (Array.isArray(engines)) {
-    const ours = engines.filter(
-      (e) =>
-        typeof e === "object" &&
-        e !== null &&
-        ENGINE_PREFERENCE.some((p) => p.engine === (e as { engine?: unknown }).engine),
-    ) as { granted?: unknown; usable?: unknown }[];
-    if (!ours.some((e) => e.granted === true)) {
-      return { state: "not_authorised", code: "engine_not_granted" };
+  if (roles) {
+    if (!roles.primary.ready) {
+      const reason = roles.primary.reason ?? "noAi";
+      return {
+        state: reason === "codexNotGranted" ? "not_authorised" : "unavailable",
+        code: refusalKey("ai_unavailable", reason),
+      };
     }
-    if (!ours.some((e) => e.granted === true && e.usable === true)) {
+  } else {
+    let engines: unknown = null;
+    try {
+      engines = await cachedRead(platform, "engines", now());
+    } catch {
       return { state: "unavailable", code: "engine_unavailable" };
+    }
+    if (Array.isArray(engines)) {
+      const claude = engines.filter(
+        (e) =>
+          typeof e === "object" && e !== null && (e as { engine?: unknown }).engine === "claude",
+      ) as { granted?: unknown; usable?: unknown }[];
+      if (!claude.some((e) => e.granted === true)) {
+        return { state: "not_authorised", code: "engine_not_granted" };
+      }
+      if (!claude.some((e) => e.granted === true && e.usable === true)) {
+        return { state: "unavailable", code: "engine_unavailable" };
+      }
     }
   }
   if (!ctx.ai.registered) return { state: "unavailable", code: "not_registered" };

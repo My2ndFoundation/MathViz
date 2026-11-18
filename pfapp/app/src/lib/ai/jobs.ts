@@ -9,11 +9,7 @@
 // result_received → applied step (the answer is written to `messages` in the same transaction that
 // accepts it, so there is nothing left to re-apply at startup).
 import { randomBytes } from "node:crypto";
-import {
-  ENGINE_PREFERENCE,
-  type EngineChoice,
-  type PlatformClient,
-} from "../agent/platform/client";
+import type { EngineChoice, PlatformClient } from "../agent/platform/client";
 import type { Db } from "../db/handle";
 import { newId } from "../db/ids";
 import type { AiJobRow } from "../db/schema";
@@ -26,7 +22,8 @@ import { type PyState, toPyState } from "../py-state";
  * mv_submit_answer (lib/mcp/tools.ts); the answer lands in `messages` and the job is `completed`.
  *
  * Statuses: queued, running (open) → completed | failed | timed_out | cancelled | lost. `error`
- * says why a job ended without an answer: the platform's submit code (engine_not_granted, …),
+ * says why a job ended without an answer: the platform's submit code, with its reason when it gives
+ * one (refusalKey: `ai_unavailable.noAi`, `ai_not_configured.codexOnly`, …),
  * 'needs-blank-done' (the agent kept writing out a blank it may not reveal), 'lost', a deadline.
  */
 
@@ -169,7 +166,11 @@ export function instructionFor(job: Pick<AiJobRow, "workflow" | "ticket" | "inpu
 
 export interface SubmitDeps extends NowOpt {
   platform: PlatformClient | null;
-  /** The engine preference; default ENGINE_PREFERENCE (Claude, then Codex). */
+  /**
+   * An explicit engine preference; by default none is sent. Every workflow is `role: "primary"`
+   * (ai-roles), so the person's AI plan in PrimeForge decides which AI runs it — Claude, a vendor
+   * such as DeepSeek or Qwen, or their own server. Sending `engines` would bypass the plan.
+   */
   engines?: readonly EngineChoice[];
 }
 
@@ -182,14 +183,42 @@ export interface SubmitOutcome {
 
 interface Failure {
   code?: unknown;
+  reason?: unknown;
   status?: unknown;
   name?: unknown;
 }
 
-/** The code a failed submit is recorded with: the platform's code, else http_<status>, else the name. */
+/**
+ * The refusal reasons the shell words on their own (MESSAGES.error["<code>.<reason>"]), per code
+ * (PrimeForge platform-service ai-routing.ts). Every workflow here is primary, so a checker's
+ * refusals (checker_unavailable) never come back.
+ */
+const REFUSAL_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  ai_unavailable: ["noAi", "noVision", "codexNotGranted", "webToolsUnsupported"],
+  ai_not_configured: ["codexOnly"],
+});
+
+/**
+ * A platform refusal as one message key: `<code>.<reason>` for a reason the shell words,
+ * `<code>.account` for an account's own status key (ai.account.*), `<code>.other` for a reason it
+ * does not know yet; the bare code when there is no reason, or the code has no reasons.
+ */
+export function refusalKey(code: string, reason: string | null | undefined): string {
+  const known = REFUSAL_REASONS[code];
+  if (!known || !reason) return code;
+  if (known.includes(reason)) return `${code}.${reason}`;
+  return reason.startsWith("ai.account.") ? `${code}.account` : `${code}.other`;
+}
+
+/**
+ * The code a failed submit is recorded with: the platform's code (with its reason, refusalKey),
+ * else http_<status>, else the name.
+ */
 export function submitErrorCode(e: unknown): string {
   const f = (typeof e === "object" && e !== null ? e : {}) as Failure;
-  if (typeof f.code === "string" && f.code) return f.code;
+  if (typeof f.code === "string" && f.code) {
+    return refusalKey(f.code, typeof f.reason === "string" ? f.reason : null);
+  }
   if (typeof f.status === "number" && f.status > 0) return `http_${f.status}`;
   return typeof f.name === "string" ? f.name : "submit_failed";
 }
@@ -202,7 +231,7 @@ export function submitErrorCode(e: unknown): string {
 export async function submitJob(
   db: Db,
   spec: JobSpec,
-  { platform, engines = ENGINE_PREFERENCE, now = systemNow }: SubmitDeps,
+  { platform, engines, now = systemNow }: SubmitDeps,
 ): Promise<SubmitOutcome> {
   const created = createJob(db, spec, { now });
   const row = getRow(db, created.id) as AiJobRow;
@@ -217,7 +246,7 @@ export async function submitJob(
       instruction: instructionFor(row),
       mcpPathSegment: created.mcpSegment,
       maxRuntimeSeconds: runtime,
-      engines,
+      ...(engines ? { engines } : {}),
     });
     const at = now();
     db.prepare(
@@ -434,9 +463,15 @@ async function pollOne(
   const status = str(r.status);
   const terminal = status !== undefined && Object.hasOwn(TERMINAL, status);
   const fresh = reread(); // an answer may have arrived while we were asking
+  // ranOn is absent until the platform knows what ran the job
+  const ranOn = (typeof r.ranOn === "object" && r.ranOn !== null ? r.ranOn : {}) as Record<
+    string,
+    unknown
+  >;
   db.prepare(
     `UPDATE ai_jobs SET platform_status = coalesce(?, platform_status), engine = coalesce(?, engine),
-            model = coalesce(?, model), settled_at = CASE WHEN ? THEN ? ELSE settled_at END,
+            model = coalesce(?, model), vendor_name = coalesce(?, vendor_name),
+            model_name = coalesce(?, model_name), settled_at = CASE WHEN ? THEN ? ELSE settled_at END,
             status = CASE WHEN status IN ('queued', 'running') AND ? THEN ? ELSE status END,
             updated_at = ?
       WHERE id = ?`,
@@ -444,6 +479,8 @@ async function pollOne(
     status ?? null,
     str(r.engine) ?? null,
     str(r.model) ?? null,
+    str(ranOn.vendorName) || null,
+    str(ranOn.modelName) || null,
     terminal ? 1 : 0,
     at,
     !terminal && status !== undefined ? 1 : 0,
@@ -486,8 +523,8 @@ export interface PollResult {
 }
 
 /**
- * Poll one job (the thread view's "is it done yet", Task 11): updates platform_status, engine and
- * model; ends an open job whose platform job ended without an answer, was lost, or ran past its
+ * Poll one job (the thread view's "is it done yet", Task 11): updates platform_status, engine,
+ * model and what ran it (ranOn); ends an open job whose platform job ended without an answer, was lost, or ran past its
  * deadline; settles it once the platform job has ended. A settled job is not polled again.
  */
 export async function pollJob(

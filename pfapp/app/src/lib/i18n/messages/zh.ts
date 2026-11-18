@@ -197,11 +197,30 @@ export const zh: Messages = {
   },
   error: {
     ai_unavailable: "应用在 PrimeForge 里运行时才能使用 AI 助教。",
-    // 平台拒了这个任务：没有本应用能用的 AI 引擎（design §7.6）——不是「再试一次」能解决的
-    engine_not_granted:
-      "本应用还没有可用的 AI 引擎授权。请在 PrimeForge Desktop 里允许它使用 Claude，或授权 Codex，然后再问。",
+    // AI 角色：由 PrimeForge 里的 AI 方案决定谁来回答（这里每个工作流都交给方案的主 AI）。
+    // 键是「平台代码.原因」（lib/ai/jobs refusalKey）。
+    ai_not_configured:
+      "PrimeForge 里还没有设置任何 AI。请在 PrimeForge Desktop →「设置 → AI」里添加一个，然后再问。",
+    "ai_not_configured.codexOnly":
+      "PrimeForge 里只设置了 Codex，而现成的 AI 方案不会用它。请在 PrimeForge Desktop 的「设置 → AI → 自定义…」里选择它，并在「应用」页本应用的面板里允许本应用使用它，然后再问。",
+    "ai_unavailable.noAi":
+      "你在 PrimeForge 的 AI 方案里还没有主 AI。请在 PrimeForge Desktop →「设置 → AI」里选一个，然后再问。",
+    "ai_unavailable.codexNotGranted":
+      "方案里的主 AI 走 Codex（OpenAI 协议），而本应用还没有获准使用它。请在 PrimeForge Desktop「应用」页本应用的面板里允许它，或在「设置 → AI」里换一个主 AI。",
+    "ai_unavailable.webToolsUnsupported":
+      "这需要联网搜索，只有 Claude 能做。请在 PrimeForge Desktop →「设置 → AI」里把 Claude 设为主 AI。",
+    "ai_unavailable.noVision":
+      "方案里没有能看图的 AI。请在 PrimeForge Desktop →「设置 → AI」里选一个。",
+    "ai_unavailable.account":
+      "主 AI 的账号有问题。请在 PrimeForge Desktop →「设置 → AI」里检查，然后再问。",
+    "ai_unavailable.other":
+      "方案里的主 AI 现在无法回答。请检查 PrimeForge Desktop →「设置 → AI」，然后再问。",
+    ai_restricted:
+      "PrimeForge 现在不允许本应用使用 AI。请在 PrimeForge Desktop 里检查本应用的 AI 权限，然后再问。",
+    // PrimeForge 还没有 AI 角色时，每个问题都由 Claude 回答（design §7.6）——不是「再试一次」能解决的
+    engine_not_granted: "本应用还没有获准使用 Claude。请在 PrimeForge Desktop 里允许它，然后再问。",
     engine_unavailable:
-      "本应用能用的 AI 引擎现在都运行不了。请在 PrimeForge Desktop 里确认 Claude（或你授权过的 Codex）已安装并已登录，然后再问。",
+      "Claude 现在运行不了。请在 PrimeForge Desktop 里确认 Claude 已安装并已登录，然后再问。",
     hint_needs_blank: "提示要针对一个空：切到挖空模式，点进一个空。",
     thread_busy: "助教还在回答上一个问题。",
     unknown_subject: "已安装的内容包里没有这一项。",

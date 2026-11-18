@@ -27,6 +27,9 @@ export interface AiJobView {
   href: string | null;
   engine: string | null;
   model: string | null;
+  /** Which AI ran it (the platform's ranOn, ai-roles): a product or account name; null until known. */
+  vendorName: string | null;
+  modelName: string | null;
   error: string | null;
   createdAt: string;
   /** When our job ended (ai_jobs.ended_at; not the platform's settlement); null while open. */
@@ -48,12 +51,15 @@ interface Row {
   title: string;
   engine: string | null;
   model: string | null;
+  vendor_name: string | null;
+  model_name: string | null;
   error: string | null;
   created_at: string;
   ended_at: string | null;
 }
 
-const COLUMNS = `j.id, j.workflow, j.status, j.thread_id, t.title, j.engine, j.model, j.error,
+const COLUMNS = `j.id, j.workflow, j.status, j.thread_id, t.title, j.engine, j.model,
+  j.vendor_name, j.model_name, j.error,
   j.created_at, CASE WHEN j.status IN (${OPEN.map(() => "?").join(", ")}) THEN NULL
   ELSE coalesce(j.ended_at, j.settled_at, j.updated_at) END AS ended_at`;
 
@@ -96,6 +102,8 @@ function view(app: AppContext, r: Row): AiJobView {
     href: hrefOf(app, r.thread_id),
     engine: r.engine,
     model: r.model,
+    vendorName: r.vendor_name,
+    modelName: r.model_name,
     error: r.error,
     createdAt: r.created_at,
     settledAt: r.ended_at,

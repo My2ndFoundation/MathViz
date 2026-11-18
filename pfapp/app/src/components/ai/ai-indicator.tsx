@@ -61,6 +61,18 @@ const WORKFLOW_KEY: Record<string, keyof (typeof MESSAGES)["en"]["aiQueue"]> = {
   library: "workflowLibrary",
 };
 
+/**
+ * What ran a job, for its row: the platform's `ranOn` ("DeepSeek · deepseek-chat", ai-roles) once it
+ * knows, else (an older job, or a PrimeForge before AI roles) the engine · model it recorded.
+ */
+export function ranOnLabel(
+  j: Pick<AiJobView, "vendorName" | "modelName" | "engine" | "model">,
+): string | null {
+  const [name, model] = j.vendorName ? [j.vendorName, j.modelName] : [j.engine, j.model];
+  if (!name) return null;
+  return model ? `${name} · ${model}` : name;
+}
+
 const when = (iso: string, locale: Locale) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -159,7 +171,7 @@ export function AiIndicator({ locale }: { locale: Locale }) {
           {j.durationMs != null ? (
             <span>{t.seconds.replace("{n}", String(Math.round(j.durationMs / 1000)))}</span>
           ) : null}
-          {j.engine ? <span>{j.model ? `${j.engine} · ${j.model}` : j.engine}</span> : null}
+          {ranOnLabel(j) ? <span data-testid="ai-queue-ran-on">{ranOnLabel(j)}</span> : null}
           {isOpen ? (
             <button
               type="button"

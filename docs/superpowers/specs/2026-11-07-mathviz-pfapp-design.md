@@ -63,6 +63,7 @@ MV 是一个零依赖、单文件 HTML 的教学工具网站，四块内容：�
 9. **python 的页面状态**：在网页版 python core 里加一个只读的 postMessage 状态桥（外加程序深链接），外壳据此知道当前的程序、模式和空（§7.3）。
 10. **分发**：四个应用与四个内容包**公开上架商店、免费**；第一期就把 python 发到商店、本机从商店装（§8）。
 11. **AI 引擎**：**Claude 与 Codex 都支持**。Codex 任务不受 manifest 工具白名单约束，所以不泄题不能靠白名单，只能靠服务器（§7.4）。
+    **2026-11-18 起改为 AI 角色（PrimeForge Desktop 1.60）**：每个工作流声明 `role: "primary"`（没有检查者、不发图、不声明 web 工具），提交**不再带 `engines`**——由用户在 PrimeForge「设置 → AI」里的方案决定主 AI（Claude、DeepSeek / Qwen 等厂商或用户自己的服务器）。带 `engines` 会绕过方案。服务器端的防泄题检查照旧是唯一可靠的一道。
 
 ## 5. 整体结构
 
@@ -230,6 +231,7 @@ python 包约 15 MB、crypto 约 8 MB、math 约 6 MB、chess 约 5 MB，远低�
 - `capabilities: ["ai", "addons"]`；`ai.mcp.path` 指向应用的 MCP 端点（按 job 的一次性路径，照 MTB）。
 - workflows：`ask`（主题问答）与 `library`（问整个库）；python 另有 `hint`（挖空时要一条提示，比 `ask` 更严：只能用 `get_task` / `submit_answer`）。每个 workflow 的 `tools.allow` 列出它能用的 MCP 工具；`maxTurns` / `maxRuntimeSeconds` 照 MTB 的量级给（`library` 比 `ask` 宽）；`maxBudgetUsd` 填一个固定值（平台必填），不做任何预算界面（**用户定**）。
 - 引擎：Claude 与 Codex 都支持（**用户定**）——按平台的方式发引擎偏好（PFD `CLAUDE.md` 引擎一节；MTB 的做法），Codex 需要用户在 Desktop 里授权。只装了 Codex 又没授权时，界面要给出明确的提示，而不是一个失败的任务。
+  （2026-11-18 被 AI 角色取代，见 §4 第 11 条：不再发引擎偏好；平台按方案拒绝时带 `reason`——`ai_unavailable` noAi / codexNotGranted / webToolsUnsupported、`ai_not_configured` codexOnly——界面逐条给出该去 Desktop 哪里改的提示，键为 `<code>.<reason>`。）
 - 声明 `ui.window`（§5.3）；`minDesktopVersion: "1.45.0"`；图标 `icon.svg` 照 PFD 的图标标准，是 `docs/logo.png` 的 M/V 标记**按几何重画**的矢量图（2026-11-08 起；几何与 PFD `assets/logos/mathviz/make.py` 同一份，`scripts/icons.ts` 生成的字节与它相同。此前描的是 64 px 位图，边缘发毛），四个目标用网页版闭集里的四种 accent 区分。
 
 ## 8. 构建与发布（**用户定**：脚本放 PFD）

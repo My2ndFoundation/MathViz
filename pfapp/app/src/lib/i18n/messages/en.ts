@@ -207,11 +207,31 @@ export const en = {
   },
   error: {
     ai_unavailable: "The AI tutor is available when the app runs inside PrimeForge.",
-    // the platform refused the job: no AI engine this app may use (design §7.6) — not a retry
+    // AI roles: the person's AI plan in PrimeForge picks the AI that answers (every workflow here is
+    // the plan's main AI). Keys are <platform code>.<reason> (lib/ai/jobs refusalKey).
+    ai_not_configured:
+      "No AI is set up in PrimeForge yet. Add one in PrimeForge Desktop → Settings → AI, then ask again.",
+    "ai_not_configured.codexOnly":
+      "Only Codex is set up in PrimeForge, and the ready-made AI plans don't use it. In PrimeForge Desktop, choose it under Settings → AI → Custom…, and allow this app to use it in the app's panel on the Apps page, then ask again.",
+    "ai_unavailable.noAi":
+      "Your AI plan in PrimeForge has no main AI yet. Choose one in PrimeForge Desktop → Settings → AI, then ask again.",
+    "ai_unavailable.codexNotGranted":
+      "Your plan's main AI runs on Codex (the OpenAI protocol), and this app is not allowed to use it. In PrimeForge Desktop, allow it in this app's panel on the Apps page, or choose another main AI in Settings → AI.",
+    "ai_unavailable.webToolsUnsupported":
+      "This needs web search, which only Claude can do. Make Claude your plan's main AI in PrimeForge Desktop → Settings → AI.",
+    "ai_unavailable.noVision":
+      "No AI in your plan can read pictures. Choose one in PrimeForge Desktop → Settings → AI.",
+    "ai_unavailable.account":
+      "There is a problem with your main AI's account. Check it in PrimeForge Desktop → Settings → AI, then ask again.",
+    "ai_unavailable.other":
+      "Your plan's main AI cannot answer right now. Check PrimeForge Desktop → Settings → AI, then ask again.",
+    ai_restricted:
+      "PrimeForge is not letting this app use AI right now. Check this app's AI access in PrimeForge Desktop, then ask again.",
+    // a PrimeForge before AI roles runs every question on Claude (design §7.6) — not a retry
     engine_not_granted:
-      "This app is not allowed to use an AI engine yet. In PrimeForge Desktop, allow it Claude, or grant it Codex, then ask again.",
+      "This app is not allowed to use Claude yet. Allow it in PrimeForge Desktop, then ask again.",
     engine_unavailable:
-      "No AI engine this app may use can run right now. In PrimeForge Desktop, check that Claude (or Codex, if you granted it) is installed and signed in, then ask again.",
+      "Claude cannot run right now. In PrimeForge Desktop, check that Claude is installed and signed in, then ask again.",
     hint_needs_blank: "A hint needs a blank: switch to fill-in mode and click into one.",
     thread_busy: "The tutor is still answering the last question.",
     unknown_subject: "That is not in the installed content pack.",
