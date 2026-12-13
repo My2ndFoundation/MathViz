@@ -273,6 +273,34 @@ describe("following a job", () => {
     expect(peekPreview("j3")).toBeUndefined();
   });
 
+  test("a break before any frame with an id replays from the start: the pieces are reset, not doubled", async () => {
+    clearPreviews();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const piece = (json: string) => frame("input", { call: "c0", tool: "mv_submit_answer", json });
+    const p = fakePlatform([
+      async function* () {
+        yield piece('{"text":"Hel');
+        throw new Error("reset");
+      },
+      async function* () {
+        yield piece('{"text":"Hel');
+        yield piece("lo");
+        await gate;
+        yield frame("end", { status: "completed" });
+      },
+    ]);
+    const done = followJob(p, { jobId: "jr", platformJobId: "pr", kind: "answer" });
+    for (let i = 0; i < 50 && peekPreview("jr")?.answer !== "Hello"; i++) await Bun.sleep(5);
+    expect(peekPreview("jr")?.answer).toBe("Hello");
+    expect(p.lastIds).toEqual([undefined, undefined]);
+    release();
+    await done;
+    clearPreviews();
+  });
+
   test("a clean close without end is resumed once too, and a resume that reaches end finishes", async () => {
     clearPreviews();
     const p = fakePlatform([

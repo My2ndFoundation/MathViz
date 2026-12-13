@@ -318,6 +318,12 @@ export async function followJob(
   let ended = false;
   try {
     for (let attempt = 0; attempt < 2 && !ended && !control.signal.aborted; attempt++) {
+      // a resume with no cursor is replayed from the job's start: what pieces and answer were
+      // gathered so far would be doubled by it, so begin again
+      if (attempt > 0 && last === undefined) {
+        entry.preview = {};
+        entry.calls.clear();
+      }
       try {
         const frames = (platform.streamJob as NonNullable<StreamingPlatform["streamJob"]>)(
           platformJobId,
