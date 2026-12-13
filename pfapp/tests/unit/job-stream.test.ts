@@ -3,12 +3,14 @@ import { createPlatformClient } from "../../app/src/lib/agent/platform/client";
 import {
   applyFrame,
   clearPreviews,
+  dropPreview,
   followJob,
   parseSse,
   partialJsonString,
   peekPreview,
   previewKindFor,
   type SseFrame,
+  shouldPollPlatform,
   startPreview,
   supportsStream,
 } from "../../app/src/lib/ai/job-stream";
@@ -224,7 +226,7 @@ describe("following a job", () => {
     expect(await supportsStream({ platform: async () => FEATURES })).toBe(false);
   });
 
-  test("the preview lives while followed and is gone at end", async () => {
+  test("the preview lives while followed and survives `end` until dropped", async () => {
     clearPreviews();
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
@@ -247,7 +249,10 @@ describe("following a job", () => {
     for (let i = 0; i < 50 && !peekPreview("j2")?.answer; i++) await Bun.sleep(5);
     expect(peekPreview("j2")?.answer).toBe("Hi");
     release();
-    for (let i = 0; i < 50 && peekPreview("j2"); i++) await Bun.sleep(5);
+    await Bun.sleep(50);
+    // after `end` the last preview stays until the job reads closed (no flash back to "Thinking")
+    expect(peekPreview("j2")?.answer).toBe("Hi");
+    dropPreview("j2");
     expect(peekPreview("j2")).toBeUndefined();
   });
 
@@ -280,6 +285,26 @@ describe("following a job", () => {
     ]);
     await followJob(p, { jobId: "j4", platformJobId: "p4", kind: "answer" });
     expect(p.lastIds).toEqual([undefined, "1.1"]);
+  });
+});
+
+describe("the platform read throttle", () => {
+  test("a live preview allows one platform read per 1.5 s; no preview always reads", async () => {
+    clearPreviews();
+    expect(shouldPollPlatform("none", 0)).toBe(true);
+    expect(shouldPollPlatform("none", 1)).toBe(true);
+    const p = fakePlatform([
+      async function* () {
+        yield* [];
+        await Bun.sleep(200);
+      },
+    ]);
+    await startPreview(p, { id: "jt", platformJobId: "pt" }, "answer");
+    expect(shouldPollPlatform("jt", 1000)).toBe(true);
+    expect(shouldPollPlatform("jt", 1300)).toBe(false);
+    expect(shouldPollPlatform("jt", 2499)).toBe(false);
+    expect(shouldPollPlatform("jt", 2500)).toBe(true);
+    clearPreviews();
   });
 });
 

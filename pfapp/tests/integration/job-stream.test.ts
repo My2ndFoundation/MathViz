@@ -141,12 +141,15 @@ describe("job streaming through the routes", () => {
     expect(live.preview.answer).toBe("Fourier series add");
     expect(live.preview.step).toEqual({ tool: "mv_get_task", state: "started" });
     expect(JSON.stringify(live)).not.toContain("T-SECRET");
+    // N page polls inside 1.5 s cause exactly one platform read
+    const before = s.platformReads();
+    for (let i = 0; i < 10; i++) await read(a.jobId);
+    expect(s.platformReads() - before).toBeLessThanOrEqual(1);
+    expect(s.platformReads()).toBe(1);
     s.release();
-    const after = await until(
-      () => read(a.jobId),
-      (j) => j.preview === undefined,
-    );
-    expect(after.preview).toBeUndefined();
+    await Bun.sleep(50);
+    // the stream ended but the job still reads open: the last preview stays (no flash)
+    expect((await read(a.jobId)).preview?.answer).toBe("Fourier series add");
   });
 
   test("python library: step only, no answer text (leakCheck can refuse it)", async () => {

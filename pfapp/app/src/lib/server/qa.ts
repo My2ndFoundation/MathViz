@@ -13,6 +13,7 @@ import {
   type Preview,
   peekPreview,
   previewKindFor,
+  shouldPollPlatform,
   startPreview,
 } from "../ai/job-stream";
 import {
@@ -477,7 +478,7 @@ export const getJob: Handler = async (app, { params }) => {
   const id = params.id ?? "";
   const row = jobRow(app.db, id);
   if (!row) throw new HttpError(404, "not_found");
-  if (app.ai.platform && !row.settled_at) {
+  if (app.ai.platform && !row.settled_at && shouldPollPlatform(id)) {
     try {
       await pollJob(app.db, app.ai.platform, id);
     } catch (e) {

@@ -200,6 +200,8 @@ interface Entry {
   preview: Preview;
   /** The JSON pieces of each own-tool call (by call id). */
   calls: Map<string, string>;
+  /** When the platform job was last read for this job's page poll (see shouldPollPlatform). */
+  polledAt?: number;
 }
 const previews = new Map<string, Entry>();
 
@@ -207,6 +209,22 @@ const previews = new Map<string, Entry>();
 export function peekPreview(jobId: string): Preview | undefined {
   const e = previews.get(jobId);
   return e ? { ...e.preview } : undefined;
+}
+/** How seldom a live job's platform state is read: the page polls fast, the platform is not. */
+export const LIVE_PLATFORM_READ_MS = 1500;
+/** The final preview outlives the stream's `end` this long if the page does not read the job closed. */
+export const END_GRACE_MS = 10_000;
+
+/**
+ * Whether this page poll should read the platform job. A job with a live preview is read at most
+ * once per LIVE_PLATFORM_READ_MS; any other job always.
+ */
+export function shouldPollPlatform(jobId: string, at: number = Date.now()): boolean {
+  const e = previews.get(jobId);
+  if (!e) return true;
+  if (e.polledAt !== undefined && at - e.polledAt < LIVE_PLATFORM_READ_MS) return false;
+  e.polledAt = at;
+  return true;
 }
 export function dropPreview(jobId: string): void {
   previews.delete(jobId);
@@ -320,7 +338,13 @@ export async function followJob(
   } finally {
     clearTimeout(timer);
     control.abort();
-    if (previews.get(jobId) === entry) previews.delete(jobId);
+    // after `end` the job row may still read open for one poll: keep the last preview (bounded by
+    // END_GRACE_MS and by getJob dropping it once the job reads closed) so the page does not flash
+    if (ended) {
+      setTimeout(() => {
+        if (previews.get(jobId) === entry) previews.delete(jobId);
+      }, END_GRACE_MS).unref?.();
+    } else if (previews.get(jobId) === entry) previews.delete(jobId);
   }
 }
 
