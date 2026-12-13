@@ -7,6 +7,8 @@ import { ApiError, api, errorText, type Job, OPEN_STATUSES, type Thread } from "
 
 /** How often the page asks whether the tutor is done (MathTestBuddy tutor-thread.tsx: 1.5 s). */
 export const POLL_MS = 1500;
+/** While a followed job is live (PrimeForge 1.96 streams its answer) the page asks this often. */
+export const LIVE_POLL_MS = 300;
 /** Consecutive failed polls before the page gives up (each waits longer: 1.5 s, 3 s, 6 s, 12 s). */
 export const MAX_POLL_FAILURES = 5;
 const MAX_BACKOFF_MS = 15_000;
@@ -32,7 +34,8 @@ export interface ThreadSubject {
 /**
  * One conversation: the first question creates the thread (POST /api/threads), later ones follow
  * it up (POST /api/threads/:id). While a job is open the page polls GET /api/jobs/:id, then reads
- * the thread again. No streaming (design §7.4): "thinking…" until the answer is there.
+ * the thread again. "Thinking…" until the answer is there; on a PrimeForge that streams (1.96) the job read also carries
+ * `preview`, the answer as it is written, and the poll quickens to LIVE_POLL_MS meanwhile.
  * `restore(subject)` reopens the newest conversation about a tool or program, resuming the poll
  * if its job is still open; a restore overtaken by another restore, a reset or a question is dropped.
  * `open(id)` does the same for one thread by id (the notes page, a tool page's `?thread=`, the ask
@@ -42,6 +45,9 @@ export function useThread(locale: Locale) {
   const [thread, setThread] = useState<Thread | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [preview, setPreview] = useState<Job["preview"] | null>(null);
+  // set by send() when the answer to the question says its job is followed: the first look is fast
+  const liveStart = useRef(false);
   const [sending, setSending] = useState(false);
   const threadId = useRef<string | null>(null);
   // bumped by restore, reset and send: a restore that resolves under a later number is stale
@@ -78,9 +84,11 @@ export function useThread(locale: Locale) {
       if (stop) return;
       failures = 0;
       if (OPEN_STATUSES.includes(j.status)) {
-        timer = window.setTimeout(poll, POLL_MS);
+        setPreview(j.preview ?? null);
+        timer = window.setTimeout(poll, j.preview ? LIVE_POLL_MS : POLL_MS);
         return;
       }
+      setPreview(null);
       try {
         await reload(j.threadId);
       } catch (e) {
@@ -91,7 +99,8 @@ export function useThread(locale: Locale) {
       setJobId(null);
       notifyAiJobs();
     };
-    timer = window.setTimeout(poll, POLL_MS);
+    timer = window.setTimeout(poll, liveStart.current ? LIVE_POLL_MS : POLL_MS);
+    liveStart.current = false;
     return () => {
       stop = true;
       window.clearTimeout(timer);
@@ -116,17 +125,23 @@ export function useThread(locale: Locale) {
           ...(a.pyState ? { pyState: a.pyState } : {}),
         };
         const r = id
-          ? await api<{ threadId: string; jobId: string }>(
+          ? await api<{ threadId: string; jobId: string; streaming?: boolean }>(
               "POST",
               `/api/threads/${encodeURIComponent(id)}`,
               body,
             )
-          : await api<{ threadId: string; jobId: string }>("POST", "/api/threads", {
-              ...body,
-              subjects: a.subjects,
-            });
+          : await api<{ threadId: string; jobId: string; streaming?: boolean }>(
+              "POST",
+              "/api/threads",
+              {
+                ...body,
+                subjects: a.subjects,
+              },
+            );
         threadId.current = r.threadId;
         // the job exists now: poll it whatever happens to the reload (else the thread stays busy, 409)
+        liveStart.current = r.streaming === true;
+        setPreview(null);
         setJobId(r.jobId);
         notifyAiJobs();
         try {
@@ -225,12 +240,14 @@ export function useThread(locale: Locale) {
     threadId.current = null;
     setThread(null);
     setJobId(null);
+    setPreview(null);
     setFailure(null);
   }, []);
 
   return {
     thread,
     thinking: jobId !== null,
+    preview,
     sending,
     failure,
     send,

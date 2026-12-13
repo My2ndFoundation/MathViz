@@ -35,7 +35,7 @@ export function LibraryAsk({
   const t = MESSAGES[locale].qa;
   const inputId = useId();
   const [text, setText] = useState("");
-  const { thread, thinking, sending, failure, send, cancel, saveNote, reset, open } =
+  const { thread, thinking, preview, sending, failure, send, cancel, saveNote, reset, open } =
     useThread(locale);
   const busy = thinking || sending;
   const wanted = useSearchParams().get("thread");
@@ -82,6 +82,7 @@ export function LibraryAsk({
         thread={thread}
         locale={locale}
         thinking={thinking}
+        preview={preview}
         failure={failure}
         onCancel={cancel}
         onSaveNote={saveNote}

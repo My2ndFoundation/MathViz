@@ -9,6 +9,13 @@
 import { z } from "zod";
 import { loadProgram } from "../ai/context";
 import {
+  dropPreview,
+  type Preview,
+  peekPreview,
+  previewKindFor,
+  startPreview,
+} from "../ai/job-stream";
+import {
   blankSubject,
   cancelJob,
   OPEN,
@@ -189,7 +196,17 @@ async function ask(
     { platform: app.ai.platform },
   );
   app.log("qa.asked", { workflow, submitted: out.submitted, error: out.error });
-  return { status: 202, body: { threadId, jobId: out.jobId } };
+  // PrimeForge 1.96 job streaming: follow the job's stream for a live preview (never the result)
+  let streaming = false;
+  if (out.submitted) {
+    const row = jobRow(db, out.jobId);
+    streaming = await startPreview(
+      app.ai.platform,
+      { id: out.jobId, platformJobId: row?.platform_job_id ?? null },
+      previewKindFor(app.target, workflow),
+    );
+  }
+  return { status: 202, body: { threadId, jobId: out.jobId, ...(streaming ? { streaming } : {}) } };
 }
 
 export const postThread: Handler = async (app, { req }) => {
@@ -314,6 +331,8 @@ export interface JobView {
   threadId: string;
   workflow: string;
   error: string | null;
+  /** What the tutor has written so far, while the job is live and its stream is followed. */
+  preview?: Preview;
 }
 
 const jobView = (
@@ -465,7 +484,13 @@ export const getJob: Handler = async (app, { params }) => {
       app.log("qa.poll_failed", { error: e instanceof Error ? e.name : "Error" });
     }
   }
-  return { body: jobView(jobRow(app.db, id) as AiJobRow) };
+  const now = jobRow(app.db, id) as AiJobRow;
+  const view = jobView(now);
+  if (OPEN.includes(now.status)) {
+    const preview = peekPreview(id);
+    if (preview) view.preview = preview;
+  } else dropPreview(id);
+  return { body: view };
 };
 
 export const deleteJob: Handler = async (app, { params }) => {

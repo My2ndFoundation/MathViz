@@ -13,6 +13,8 @@
  * carry the HTTP status and the platform's `code` (and `reason`), never the secret.
  */
 
+import { parseSse, type SseFrame } from "../../ai/job-stream";
+
 export class PlatformError extends Error {
   override readonly name = "PlatformError";
   readonly status: number;
@@ -104,6 +106,11 @@ export interface PlatformClient {
   engines?(): Promise<unknown>;
   roles?(): Promise<Roles | null>;
   platform?(): Promise<unknown>;
+  /** The job's frames as they are written (PrimeForge 1.96 "job-stream"); display only. */
+  streamJob?(
+    id: string,
+    opts: { lastEventId?: string; signal?: AbortSignal },
+  ): AsyncIterable<SseFrame>;
 }
 
 export interface PlatformClientConfig {
@@ -290,5 +297,37 @@ export function createPlatformClient({
     return r.json;
   }
 
-  return { registerMcp, submitJob, getJob, cancelJob, engines, roles, platform };
+  /**
+   * GET /ai/jobs/:id/stream: the job's frames until `end`. No timeout of its own (the caller's
+   * signal ends it); a refusal (404, 503, 429 too_many_streams, 400 bad_cursor) throws.
+   */
+  async function* streamJob(
+    id: string,
+    { lastEventId, signal }: { lastEventId?: string; signal?: AbortSignal } = {},
+  ): AsyncGenerator<SseFrame> {
+    let res: Response;
+    try {
+      res = await fetchImpl(`${base}${jobPath(id)}/stream`, {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${secret}`,
+          accept: "text/event-stream",
+          ...(lastEventId !== undefined ? { "last-event-id": lastEventId } : {}),
+        },
+        ...(signal ? { signal } : {}),
+      });
+    } catch {
+      throw new PlatformError("platform request GET /ai/jobs/stream failed", {
+        status: 0,
+        code: "network",
+      });
+    }
+    if (!res.ok || !res.body) {
+      const json = (await res.json().catch(() => null)) as Json;
+      throw refused("the job stream", { status: res.status, json });
+    }
+    yield* parseSse(res.body as unknown as AsyncIterable<Uint8Array>);
+  }
+
+  return { registerMcp, submitJob, getJob, cancelJob, engines, roles, platform, streamJob };
 }

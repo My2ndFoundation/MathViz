@@ -39,8 +39,19 @@ export function AskPanel({
   const t = MESSAGES[locale].qa;
   const inputId = useId();
   const [text, setText] = useState("");
-  const { thread, thinking, sending, failure, send, cancel, saveNote, reset, restore, open } =
-    useThread(locale);
+  const {
+    thread,
+    thinking,
+    preview,
+    sending,
+    failure,
+    send,
+    cancel,
+    saveNote,
+    reset,
+    restore,
+    open,
+  } = useThread(locale);
   const prog = python ? (pyState?.progId ?? null) : null;
 
   // a conversation is about its subject: a new subject drops the old one and reopens its own
@@ -135,6 +146,7 @@ export function AskPanel({
         thread={thread}
         locale={locale}
         thinking={thinking}
+        preview={preview}
         failure={failure}
         onCancel={cancel}
         onSaveNote={saveNote}

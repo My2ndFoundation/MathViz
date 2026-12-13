@@ -325,7 +325,8 @@ function NoteDetail({
   const [showEarlier, setShowEarlier] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const { thread, thinking, sending, failure, send, cancel, saveNote, open } = useThread(locale);
+  const { thread, thinking, preview, sending, failure, send, cancel, saveNote, open } =
+    useThread(locale);
 
   useEffect(() => {
     void open(threadId);
@@ -457,6 +458,7 @@ function NoteDetail({
           thread={thread}
           locale={locale}
           thinking={thinking}
+          preview={preview}
           failure={failure}
           onCancel={cancel}
           onSaveNote={(id) => void saveNote(id).then(onChanged)}

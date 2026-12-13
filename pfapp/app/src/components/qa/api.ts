@@ -26,6 +26,8 @@ export interface Job {
   threadId: string;
   workflow: string;
   error: string | null;
+  /** While the job is live and followed: what the tutor has written so far (plain text). */
+  preview?: { answer?: string; step?: { tool: string; state: string } };
 }
 
 export interface Thread {
