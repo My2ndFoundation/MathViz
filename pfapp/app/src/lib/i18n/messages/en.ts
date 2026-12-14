@@ -139,6 +139,8 @@ export const en = {
     thisTool: "About this tool",
     noState: "The page has not reported which program is open yet.",
     inputLabel: "Your question",
+    sendKeyMac: "⌘+Enter to send",
+    sendKeyOther: "Ctrl+Enter to send",
     placeholder: "Ask about what you see on the left…",
     askProgram: "Ask about this program",
     askTool: "Ask about this tool",

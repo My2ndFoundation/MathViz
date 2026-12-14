@@ -3,8 +3,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Locale } from "@/lib/i18n/locale";
 import { MESSAGES } from "@/lib/i18n/locale";
 import type { PyState } from "@/lib/py-state";
+import { threadFollowKeys } from "./follow-latest";
 import { ThreadSwitcher } from "./thread-switcher";
 import { ThreadView } from "./thread-view";
+import { useFollowLatest } from "./use-follow-latest";
+import { SendHint, useSendKeys } from "./use-send-keys";
 import { type ThreadSubject, useThread } from "./use-thread";
 
 /**
@@ -110,6 +113,10 @@ export function AskPanel({
       prog !== null ? [{ type: "program", id: prog }] : [{ type: "tool", id: toolId }];
     if (await send({ workflow, message, subjects, pyState: python ? pyState : null })) setText("");
   };
+  const keys = useSendKeys(locale, () => void go("ask"), !busy && !!text.trim());
+  // the thread scrolls and the box stays below it: the end is the thread's last element
+  const followEnd = useRef<HTMLDivElement>(null);
+  useFollowLatest(followEnd, threadFollowKeys({ thread, thinking, preview, failure }));
 
   return (
     <aside className="ask-panel" data-testid="ask-panel" aria-label={t.panel}>
@@ -150,6 +157,7 @@ export function AskPanel({
         failure={failure}
         onCancel={cancel}
         onSaveNote={saveNote}
+        endRef={followEnd}
       />
       <div className="ask-form">
         <label htmlFor={inputId} className="sr-only">
@@ -164,13 +172,9 @@ export function AskPanel({
           placeholder={t.placeholder}
           disabled={busy}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void go("ask");
-            }
-          }}
+          onKeyDown={keys.onKeyDown}
         />
+        <SendHint hint={keys.hint} />
         <div className="ask-buttons">
           <button
             type="button"

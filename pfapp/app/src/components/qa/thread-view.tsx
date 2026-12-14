@@ -1,4 +1,5 @@
 "use client";
+import type { RefObject } from "react";
 import type { Locale } from "@/lib/i18n/locale";
 import { MESSAGES } from "@/lib/i18n/locale";
 import type { Job, Thread } from "./api";
@@ -54,6 +55,7 @@ export function ThreadView({
   onSaveNote,
   from = 0,
   markSaved = false,
+  endRef,
 }: {
   thread: Thread | null;
   locale: Locale;
@@ -65,6 +67,8 @@ export function ThreadView({
   onSaveNote: (messageId: string) => void;
   from?: number;
   markSaved?: boolean;
+  /** The conversation's end, for useFollowLatest where the thread itself scrolls (ask panel, notes). */
+  endRef?: RefObject<HTMLDivElement | null>;
 }) {
   const t = MESSAGES[locale].qa;
   const library = thread?.workflow === "library";
@@ -145,6 +149,7 @@ export function ThreadView({
           {failureText(failure, locale)}
         </p>
       ) : null}
+      {endRef ? <div ref={endRef} className="qa-end" aria-hidden="true" /> : null}
     </div>
   );
 }

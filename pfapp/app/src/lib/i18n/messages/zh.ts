@@ -132,6 +132,8 @@ export const zh: Messages = {
     thisTool: "关于这个工具",
     noState: "页面还没有报告当前打开的程序。",
     inputLabel: "你的问题",
+    sendKeyMac: "⌘+Enter 发送",
+    sendKeyOther: "Ctrl+Enter 发送",
     placeholder: "问问左边看到的内容…",
     askProgram: "问这个程序",
     askTool: "问这个工具",
