@@ -6,7 +6,10 @@ import type { Bilingual } from "@/lib/catalog";
 import type { Locale } from "@/lib/i18n/locale";
 import { MESSAGES } from "@/lib/i18n/locale";
 import { api, errorText, LIBRARY_GROUP, type NoteThread } from "./api";
+import { threadFollowKeys } from "./follow-latest";
 import { ThreadView } from "./thread-view";
+import { useFollowLatest } from "./use-follow-latest";
+import { SendHint, useSendKeys } from "./use-send-keys";
 import { useThread } from "./use-thread";
 
 /** Debounce for the search box (MathTestBuddy notes-view.tsx). */
@@ -361,6 +364,10 @@ function NoteDetail({
     // the thread's own workflow: library for a library conversation, else ask — never a hint here
     if (await send({ workflow: library ? "library" : "ask", message, subjects: [] })) setText("");
   };
+  const keys = useSendKeys(locale, () => void go(), !busy && !!thread && !gone && !!text.trim());
+  // the body scrolls the thread and the box stays below it: the end is the thread's last element
+  const followEnd = useRef<HTMLDivElement>(null);
+  useFollowLatest(followEnd, threadFollowKeys({ thread, thinking, preview, failure }));
 
   const remove = async () => {
     try {
@@ -464,6 +471,7 @@ function NoteDetail({
           onSaveNote={(id) => void saveNote(id).then(onChanged)}
           from={from}
           markSaved
+          endRef={followEnd}
         />
       </div>
       <div className="ask-form notes-form">
@@ -484,13 +492,9 @@ function NoteDetail({
           placeholder={t.followUpPlaceholder}
           disabled={busy || !thread || gone}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void go();
-            }
-          }}
+          onKeyDown={keys.onKeyDown}
         />
+        <SendHint hint={keys.hint} />
         <div className="ask-buttons">
           <button
             type="button"

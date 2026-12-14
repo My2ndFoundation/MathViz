@@ -1,9 +1,12 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Locale } from "@/lib/i18n/locale";
 import { MESSAGES } from "@/lib/i18n/locale";
+import { threadFollowKeys } from "./follow-latest";
 import { ThreadView } from "./thread-view";
+import { useFollowLatest } from "./use-follow-latest";
+import { SendHint, useSendKeys } from "./use-send-keys";
 import { useThread } from "./use-thread";
 
 /** `?thread=` in place (Next's router follows the native history calls). */
@@ -71,6 +74,10 @@ export function LibraryAsk({
       setText("");
     }
   };
+  const keys = useSendKeys(locale, () => void go(), !busy && !!text.trim());
+  // the page scrolls the thread and the box together: the end is past the buttons
+  const followEnd = useRef<HTMLDivElement>(null);
+  useFollowLatest(followEnd, threadFollowKeys({ thread, thinking, preview, failure }));
 
   return (
     <section className="qa-page" data-testid="library-ask">
@@ -100,13 +107,9 @@ export function LibraryAsk({
           placeholder={example}
           disabled={busy}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void go();
-            }
-          }}
+          onKeyDown={keys.onKeyDown}
         />
+        <SendHint hint={keys.hint} />
         <div className="ask-buttons">
           <button
             type="button"
@@ -124,6 +127,7 @@ export function LibraryAsk({
           ) : null}
         </div>
       </div>
+      <div ref={followEnd} className="qa-end" aria-hidden="true" />
     </section>
   );
 }
