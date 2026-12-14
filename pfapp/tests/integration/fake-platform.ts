@@ -85,6 +85,8 @@ export interface FakeJob {
   status: string;
   held: boolean;
   calls: ToolCall[];
+  /** The platform's errorCode on the terminal view (set by finish). */
+  errorCode?: string;
 }
 
 export type Call = (tool: string, args?: Record<string, unknown>) => Promise<ToolCall>;
@@ -152,7 +154,7 @@ export interface FakePlatform {
   /** The running install lands: the payload is copied into addonsDir and reported installed. */
   finishInstall(): void;
   /** End a job on the platform side (the agent's run is over, with or without an answer). */
-  finish(id: string, status: string): void;
+  finish(id: string, status: string, errorCode?: string): void;
   idle(): Promise<void>;
   close(): Promise<void>;
 }
@@ -239,9 +241,12 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
         }
       }
     },
-    finish(id, status) {
+    finish(id, status, errorCode) {
       const j = fake.jobs.get(id);
-      if (j && !TERMINAL.has(j.status)) j.status = status;
+      if (j && !TERMINAL.has(j.status)) {
+        j.status = status;
+        if (errorCode) j.errorCode = errorCode;
+      }
     },
     async idle() {
       while (running.size) await Promise.allSettled([...running]);
@@ -523,6 +528,7 @@ export async function startFakePlatform(opts: FakePlatformOptions): Promise<Fake
             status: j.status,
             engine: "claude",
             ...(started && fake.roles ? { ranOn: fake.ranOn } : {}),
+            ...(j.errorCode ? { errorCode: j.errorCode } : {}),
           });
         }
       }

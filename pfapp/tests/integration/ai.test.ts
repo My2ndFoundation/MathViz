@@ -284,6 +284,28 @@ describe("a well-behaved engine", () => {
   });
 });
 
+describe("a platform job that fails for the person's AI login", () => {
+  test("the platform's errorCode is what the job keeps, not an internal reason", async () => {
+    let fake: FakePlatform | null = null;
+    // the engine never runs the agent: Claude is not signed in, and the platform says so
+    const notSignedIn: Agent = async () => {
+      for (const j of fake?.jobs.values() ?? [])
+        if (j.status === "running") fake?.finish(j.id, "failed", "claude_auth_expired");
+    };
+    const { ctx: c, fake: f } = await start({ ask: notSignedIn });
+    fake = f;
+    const r = await ask(c, f, "ask", [{ type: "program", id: PROG }], blankState());
+    const p = await pollJob(
+      c.db,
+      c.ai.platform as NonNullable<AppContext["ai"]["platform"]>,
+      r.job.id,
+    );
+    expect(p.status).toBe("failed");
+    const row = c.db.prepare("SELECT error FROM ai_jobs WHERE id = ?").get<AiJobRow>(r.job.id);
+    expect(row?.error).toBe("claude_auth_expired");
+  });
+});
+
 describe("an engine that does not follow the rules", () => {
   /** Pastes the first answer line into its reply, every time, and claims it reveals nothing. */
   const unruly: Agent = async ({ callT }) => {

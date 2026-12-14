@@ -161,6 +161,7 @@ export const en = {
     needsBlankDone: "Finish this blank first, or ask in read mode.",
     timedOut: "The tutor took too long. Try again.",
     failed: "The tutor could not answer ({code}). Try again.",
+    noAnswer: "The tutor could not answer. Try again.",
     you: "You",
     tutor: "Tutor",
     sources: "From the library",
@@ -236,6 +237,13 @@ export const en = {
       "This app is not allowed to use Claude yet. Allow it in PrimeForge Desktop, then ask again.",
     engine_unavailable:
       "Claude cannot run right now. In PrimeForge Desktop, check that Claude is installed and signed in, then ask again.",
+    // a platform job that failed because the person's AI login is missing or expired (desktop 1.97+)
+    claude_auth_expired:
+      "Claude isn't signed in on this computer. Sign in again in PrimeForge (Settings → AI), then try again.",
+    codex_auth_expired:
+      "Codex isn't signed in on this computer. Sign in again, then press Check again in PrimeForge (Settings → AI) and try again.",
+    provider_auth_failed:
+      "The AI account's sign-in or key was refused. Check it in PrimeForge (Settings → AI).",
     hint_needs_blank: "A hint needs a blank: switch to fill-in mode and click into one.",
     thread_busy: "The tutor is still answering the last question.",
     unknown_subject: "That is not in the installed content pack.",

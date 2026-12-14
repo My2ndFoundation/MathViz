@@ -6,6 +6,9 @@ import { CitationLink } from "./citation-link";
 import { Markdown } from "./markdown";
 import type { Failure } from "./use-thread";
 
+/** A platform error code (`claude_auth_expired`, `ai_unavailable.noAi`), not a sentence. */
+const CODE_SHAPE = /^[a-z][a-z0-9_]*(\.[A-Za-z0-9_]+)?$/;
+
 /** The text for a question that got no answer (design §7.4: needs-blank-done has its own). */
 export function failureText(f: Failure, locale: Locale): string {
   const t = MESSAGES[locale].qa;
@@ -15,7 +18,10 @@ export function failureText(f: Failure, locale: Locale): string {
   if (f.status === "timed_out") return t.timedOut;
   const errors = MESSAGES[locale].error as Record<string, string>;
   if (f.error && errors[f.error]) return errors[f.error] as string;
-  return t.failed.replace("{code}", f.error ?? f.status);
+  // a platform code with no sentence of ours stays as small print; an internal reason the app wrote
+  // itself ("platform job completed without an answer") is never shown, only the plain sentence
+  if (f.error && CODE_SHAPE.test(f.error)) return t.failed.replace("{code}", f.error);
+  return t.noAnswer;
 }
 
 const STEP_KEYS: Readonly<Record<string, "stepReading" | "stepSearching" | "stepWriting">> = {

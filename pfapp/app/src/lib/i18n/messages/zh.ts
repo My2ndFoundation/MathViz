@@ -154,6 +154,7 @@ export const zh: Messages = {
     needsBlankDone: "先做完这个空，或在读模式里问",
     timedOut: "回答超时了，请再试一次。",
     failed: "没能回答（{code}），请再试一次。",
+    noAnswer: "没能回答，请再试一次。",
     you: "你",
     tutor: "助教",
     sources: "引用的库内条目",
@@ -225,6 +226,11 @@ export const zh: Messages = {
     engine_not_granted: "本应用还没有获准使用 Claude。请在 PrimeForge Desktop 里允许它，然后再问。",
     engine_unavailable:
       "Claude 现在运行不了。请在 PrimeForge Desktop 里确认 Claude 已安装并已登录，然后再问。",
+    claude_auth_expired:
+      "这台电脑上的 Claude 没有登录。请在 PrimeForge 的「设置 → AI」里重新登录，然后再试一次。",
+    codex_auth_expired:
+      "这台电脑上的 Codex 没有登录。请重新登录，并在 PrimeForge 的「设置 → AI」里点「重新检查」，然后再试一次。",
+    provider_auth_failed: "AI 账号的登录或密钥被拒绝了。请在 PrimeForge 的「设置 → AI」里检查。",
     hint_needs_blank: "提示要针对一个空：切到挖空模式，点进一个空。",
     thread_busy: "助教还在回答上一个问题。",
     unknown_subject: "已安装的内容包里没有这一项。",
